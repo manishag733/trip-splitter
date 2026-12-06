@@ -138,6 +138,8 @@
   <section>
     <h2>Who pays whom</h2>
     <ul id="settleList" class="settle"></ul>
+    <button type="button" class="full" id="shareBtn">Share on WhatsApp</button>
+    <p class="sub" id="shareStatus" role="status" aria-live="polite"></p>
   </section>
 
   <button type="button" class="danger full" id="clearAll">Clear all</button>
@@ -225,6 +227,48 @@
     return out;
   }
 
+  // Plain-text settle-up summary, formatted for pasting into a WhatsApp chat.
+  function summaryText() {
+    var b = computeBalances(), tx = settle(b.rows), lines = [];
+    lines.push("*Trip Splitter: settle up*");
+    lines.push("Total: " + money(b.total) + " split between " + b.rows.length +
+      " (" + money(b.rows.length ? b.rows[0].share : 0) + " each)");
+    lines.push("");
+    if (!tx.length) lines.push("Everyone is settled up.");
+    else {
+      lines.push("Who pays whom:");
+      tx.forEach(function (t) { lines.push("• " + t.from + " pays " + t.to + " " + money(t.amt)); });
+    }
+    return lines.join("\n");
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    // Fallback for older browsers / non-secure contexts.
+    return new Promise(function (resolve, reject) {
+      var ta = el("textarea", { readonly: "", style: "position:fixed;top:-1000px;opacity:0" });
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { /* ignored */ }
+      document.body.removeChild(ta);
+      ok ? resolve() : reject(new Error("copy failed"));
+    });
+  }
+
+  var statusTimer;
+  function shareSummary() {
+    var status = document.getElementById("shareStatus");
+    clearTimeout(statusTimer);
+    copyText(summaryText()).then(function () {
+      status.textContent = "Copied! Open WhatsApp and paste it into your group.";
+    }, function () {
+      status.textContent = "Couldn't copy automatically. Select the list above and copy it manually.";
+    });
+    statusTimer = setTimeout(function () { status.textContent = ""; }, 5000);
+  }
+
   function render() {
     var $ = function (id) { return document.getElementById(id); };
 
@@ -290,6 +334,7 @@
       sl.appendChild(el("p", { "class": "empty",
         text: b.total ? "Everyone is settled up." : "Add expenses to see who owes whom." }));
     }
+    $("shareBtn").disabled = !b.total || !state.people.length;
     tx.forEach(function (t) {
       sl.appendChild(el("li", null, [
         el("strong", { text: t.from }),
@@ -355,6 +400,8 @@
       amount.value = ""; desc.value = "";
     }
   });
+
+  document.getElementById("shareBtn").addEventListener("click", shareSummary);
 
   document.getElementById("clearAll").addEventListener("click", function () {
     if (!state.people.length && !state.expenses.length) return;
